@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'register_page.dart';
 import 'main_page.dart';
+import 'admin_login_page.dart';
 import '../utils/session_manager.dart';
 
 class LoginPage extends StatefulWidget {
@@ -471,6 +472,32 @@ class _LoginPageState extends State<LoginPage>
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  SizedBox(
+                    height: 48,
+                    child: TextButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdminLoginPage(),
+                        ),
+                      ),
+                      icon: Icon(
+                        Icons.admin_panel_settings,
+                        color: Colors.white.withOpacity(0.4),
+                        size: 18,
+                      ),
+                      label: Text(
+                        "Вход для администратора",
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.4),
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ),

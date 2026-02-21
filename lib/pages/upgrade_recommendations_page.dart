@@ -522,15 +522,29 @@ class _UpgradeRecommendationsPageState extends State<UpgradeRecommendationsPage>
                   );
                 },
                 child: Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
                     color: const Color(0xFF6C63FF).withOpacity(0.15),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
-                    Icons.chat_bubble_outline,
-                    color: Color(0xFF6C63FF),
-                    size: 18,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.smart_toy,
+                        color: Color(0xFF6C63FF),
+                        size: 16,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        "ИИ помощник",
+                        style: TextStyle(
+                          color: Color(0xFF6C63FF),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
