@@ -15,7 +15,11 @@ mongoose
     useNewUrlParser: true,
     useUnifiedTopology: true,
   })
-  .then(() => console.log("✅ MongoDB подключена"))
+  .then(async () => {
+    console.log("✅ MongoDB подключена");
+    await seedAdmin();
+    await loadCustomData();
+  })
   .catch((err) => console.error("❌ Ошибка подключения:", err));
 
 const AI_MODEL = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
@@ -72,6 +76,76 @@ async function geminiChat({ systemInstruction, history, temperature = 0.7, maxOu
 
 
 const User = mongoose.model("User", UserSchema);
+
+const AdminSchema = new mongoose.Schema({
+  email: String,
+  password: String,
+  name: String,
+});
+const Admin = mongoose.model("Admin", AdminSchema);
+
+const CustomGameSchema = new mongoose.Schema({
+  title: String,
+  minimum: { cpu: [String], gpu: [String], ram: String },
+  recommended: { cpu: [String], gpu: [String], ram: String },
+  high: { cpu: [String], gpu: [String], ram: String },
+});
+const CustomGame = mongoose.model("CustomGame", CustomGameSchema);
+
+const CustomComponentSchema = new mongoose.Schema({
+  type: String,
+  name: String,
+  price: Number,
+  link: String,
+  performance: Number,
+  budget: String,
+});
+const CustomComponent = mongoose.model("CustomComponent", CustomComponentSchema);
+
+async function seedAdmin() {
+  try {
+    const existing = await Admin.findOne({ email: "admin@gamepulse.com" });
+    if (!existing) {
+      const hashedPassword = await bcrypt.hash("admin123", 10);
+      await new Admin({
+        email: "admin@gamepulse.com",
+        password: hashedPassword,
+        name: "Администратор",
+      }).save();
+      console.log("✅ Админ создан: admin@gamepulse.com / admin123");
+    }
+  } catch (err) {
+    console.error("Ошибка создания админа:", err);
+  }
+}
+
+async function loadCustomData() {
+  try {
+    const customGames = await CustomGame.find();
+    for (const game of customGames) {
+      gamesDatabase[game.title] = {
+        minimum: { cpu: game.minimum.cpu, gpu: game.minimum.gpu, ram: game.minimum.ram },
+        recommended: { cpu: game.recommended.cpu, gpu: game.recommended.gpu, ram: game.recommended.ram },
+        high: { cpu: game.high.cpu, gpu: game.high.gpu, ram: game.high.ram },
+      };
+    }
+    const customComponents = await CustomComponent.find();
+    for (const comp of customComponents) {
+      if (!componentPrices[comp.type]) componentPrices[comp.type] = {};
+      componentPrices[comp.type][comp.name] = {
+        price: comp.price,
+        link: comp.link,
+        performance: comp.performance,
+        budget: comp.budget,
+      };
+    }
+    if (customGames.length > 0 || customComponents.length > 0) {
+      console.log(`✅ Загружено ${customGames.length} доп. игр, ${customComponents.length} доп. компонентов`);
+    }
+  } catch (err) {
+    console.error("Ошибка загрузки данных:", err);
+  }
+}
 const gamesDatabase = {
   "Counter-Strike 2": {
     minimum: {
@@ -1336,6 +1410,141 @@ git push -u origin main
       expectedFPS: 60,
       totalCost: 0
     });
+  }
+});
+
+// ==================== ADMIN ENDPOINTS ====================
+
+app.post("/admin/login", async (req, res) => {
+  const { email, password } = req.body;
+  try {
+    const admin = await Admin.findOne({ email });
+    if (!admin) {
+      return res.json({ success: false, message: "Неверный email или пароль" });
+    }
+    const isValid = await bcrypt.compare(password, admin.password);
+    if (!isValid) {
+      return res.json({ success: false, message: "Неверный email или пароль" });
+    }
+    res.json({ success: true, message: "Успешный вход", admin: { email: admin.email, name: admin.name } });
+  } catch (err) {
+    console.error("Ошибка входа админа:", err);
+    res.json({ success: false, message: "Ошибка сервера" });
+  }
+});
+
+app.get("/admin/games", (req, res) => {
+  const games = Object.entries(gamesDatabase).map(([title, data]) => ({
+    title,
+    minimum: data.minimum,
+    recommended: data.recommended,
+    high: data.high,
+  }));
+  res.json({ success: true, games });
+});
+
+app.get("/admin/components", (req, res) => {
+  const components = {};
+  for (const [type, items] of Object.entries(componentPrices)) {
+    components[type] = Object.entries(items).map(([name, data]) => ({
+      name,
+      price: data.price,
+      link: data.link,
+      performance: data.performance,
+      budget: data.budget,
+    }));
+  }
+  res.json({ success: true, components });
+});
+
+app.post("/admin/add-game", async (req, res) => {
+  const { title, minimum, recommended, high } = req.body;
+  if (!title || !minimum || !recommended || !high) {
+    return res.status(400).json({ success: false, message: "Заполните все поля" });
+  }
+  try {
+    gamesDatabase[title] = { minimum, recommended, high };
+    await CustomGame.findOneAndUpdate(
+      { title },
+      { title, minimum, recommended, high },
+      { upsert: true, new: true }
+    );
+    res.json({ success: true, message: `Игра "${title}" добавлена` });
+  } catch (err) {
+    console.error("Ошибка добавления игры:", err);
+    res.status(500).json({ success: false, message: "Ошибка сервера" });
+  }
+});
+
+app.post("/admin/add-component", async (req, res) => {
+  const { type, name, price, link, performance, budget } = req.body;
+  if (!type || !name || !price) {
+    return res.status(400).json({ success: false, message: "Заполните обязательные поля" });
+  }
+  try {
+    if (!componentPrices[type]) componentPrices[type] = {};
+    componentPrices[type][name] = { price, link: link || "", performance: performance || 100, budget: budget || "medium" };
+    await CustomComponent.findOneAndUpdate(
+      { type, name },
+      { type, name, price, link: link || "", performance: performance || 100, budget: budget || "medium" },
+      { upsert: true, new: true }
+    );
+    res.json({ success: true, message: `Компонент "${name}" добавлен` });
+  } catch (err) {
+    console.error("Ошибка добавления компонента:", err);
+    res.status(500).json({ success: false, message: "Ошибка сервера" });
+  }
+});
+
+app.delete("/admin/delete-game", async (req, res) => {
+  const { title } = req.body;
+  try {
+    delete gamesDatabase[title];
+    await CustomGame.findOneAndDelete({ title });
+    res.json({ success: true, message: `Игра "${title}" удалена` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Ошибка сервера" });
+  }
+});
+
+app.delete("/admin/delete-component", async (req, res) => {
+  const { type, name } = req.body;
+  try {
+    if (componentPrices[type]) delete componentPrices[type][name];
+    await CustomComponent.findOneAndDelete({ type, name });
+    res.json({ success: true, message: `Компонент "${name}" удалён` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Ошибка сервера" });
+  }
+});
+
+app.post("/admin/ai-chat", async (req, res) => {
+  const { question, messages = [] } = req.body;
+  try {
+    const chatHistory = [];
+    if (Array.isArray(messages)) {
+      for (const msg of messages) {
+        if (msg && msg.text) {
+          chatHistory.push({
+            role: msg.isUser ? "user" : "assistant",
+            content: String(msg.text),
+          });
+        }
+      }
+    }
+    chatHistory.push({ role: "user", content: String(question || "Привет") });
+
+    const response = await geminiChat({
+      systemInstruction: "Ты - ИИ помощник GamePulse для администратора. Помогай с вопросами о компьютерном железе, играх, ценах, рекомендациях. Отвечай кратко и профессионально на русском языке.",
+      history: chatHistory,
+      temperature: 0.7,
+      maxOutputTokens: 1000,
+    });
+
+    res.json({ success: true, response });
+  } catch (err) {
+    console.error("Admin AI chat error:", err);
+    res.status(500).json({ success: false, message: "Ошибка AI сервиса" });
   }
 });
 
